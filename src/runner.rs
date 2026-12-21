@@ -130,8 +130,17 @@ pub fn argv(spec: &CallSpec) -> Vec<String> {
     // so there is nothing here to pass.
     if let Some(servers) = spec.mcp_servers.as_object()
         && !servers.is_empty() {
-            a.extend(["--mcp-config".into(), spec.mcp_servers.to_string()]);
-            a.extend(["--strict-mcp-config".into()]);
+            // The CLI wants the servers under an "mcpServers" key; a bare map
+            // of servers is rejected with "expected record, received
+            // undefined". And `--mcp-config` is variadic -- it swallows every
+            // argument after it -- so it must come last on the line, with
+            // `--strict-mcp-config` before it, or the CLI reads the flag as
+            // another config file and reports "MCP config file not found".
+            a.push("--strict-mcp-config".into());
+            a.extend([
+                "--mcp-config".into(),
+                json!({"mcpServers": servers}).to_string(),
+            ]);
         }
     a
 }
@@ -321,6 +330,30 @@ mod tests {
         let a = argv(&s);
         let i = a.iter().position(|x| x == "--allowedTools").unwrap();
         assert_eq!(&a[i + 1..i + 5], ["Glob", "Read", "mcp__x", "--disallowedTools"]);
+    }
+
+    #[test]
+    fn mcp_servers_are_wrapped_and_the_variadic_flag_comes_last() {
+        // The CLI rejects a bare map of servers, and `--mcp-config` swallows
+        // every argument after it -- so `--strict-mcp-config` has to come
+        // first or the CLI reads it as a config file to load.
+        let mut s = spec();
+        s.mcp_servers = json!({"nvc": {"command": "python3"}});
+        let a = argv(&s);
+        let strict = a.iter().position(|x| x == "--strict-mcp-config").unwrap();
+        let config = a.iter().position(|x| x == "--mcp-config").unwrap();
+        assert!(strict < config, "--strict-mcp-config must come first: {a:?}");
+        assert_eq!(config + 1, a.len() - 1, "--mcp-config must be last: {a:?}");
+        let payload: Value = serde_json::from_str(&a[config + 1]).unwrap();
+        assert!(payload.get("mcpServers").is_some(), "{payload}");
+        assert_eq!(payload["mcpServers"]["nvc"]["command"], "python3");
+    }
+
+    #[test]
+    fn no_mcp_servers_means_no_mcp_flags() {
+        let a = argv(&spec());
+        assert!(!a.iter().any(|x| x == "--mcp-config"));
+        assert!(!a.iter().any(|x| x == "--strict-mcp-config"));
     }
 
     #[test]
