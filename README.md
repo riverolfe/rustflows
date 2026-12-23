@@ -27,7 +27,7 @@ In CI, set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`.
 An MCP server can be granted to the agents, and its tools allowed as a whole:
 
 ```bash
-rustflows review src --mcp nvc='{"command":"python3","args":["/path/nvc_mcp.py"]}'
+rustflows review src --mcp hdl='{"command":"python3","args":["/path/hdl_mcp.py"]}'
 ```
 
 The JSON is the server's own object — the one that goes under `mcpServers` —
