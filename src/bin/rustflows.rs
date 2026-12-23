@@ -114,16 +114,61 @@ struct ExtArgs {
     /// Bash, Write and Edit stay denied, so a skill that needs them cannot run.
     #[arg(long = "inherit-settings")]
     inherit_settings: bool,
+    /// Grant an MCP server to the agents, as NAME=<json> (repeatable). The
+    /// json is the server's own object, the one under "mcpServers":
+    ///
+    ///   --mcp nvc='{"command":"python3","args":["/path/nvc_mcp.py"]}'
+    ///
+    /// The agent's tools for it are allowed as a whole (mcp__<name>__*).
+    #[arg(long = "mcp", value_name = "NAME=JSON")]
+    mcp: Vec<String>,
 }
 
 impl ExtArgs {
     fn into_extensions(self) -> Extensions {
         Extensions {
             plugins: self.plugin,
-            mcp: serde_json::Map::new(),
+            mcp: match parse_mcp(&self.mcp) {
+                Ok(servers) => servers,
+                Err(why) => die_usage(&why),
+            },
             inherit: self.inherit_settings,
         }
     }
+}
+
+/// `NAME=<json>` pairs into a map of MCP servers.
+///
+/// A malformed pair is a usage error, not a silent skip: a server that was
+/// asked for and not granted is a run that quietly cannot call it.
+fn parse_mcp(pairs: &[String]) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let mut out = serde_json::Map::new();
+    for pair in pairs {
+        let Some((name, json)) = pair.split_once('=') else {
+            return Err(
+                "--mcp wants NAME=<json>, for example --mcp nvc='{\"command\":\"true\"}'".into(),
+            );
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("--mcp wants a name before the '=', for example --mcp nvc='{...}'".into());
+        }
+        let value: serde_json::Value =
+            serde_json::from_str(json).map_err(|e| format!("--mcp {name}: not valid JSON: {e}"))?;
+        if !value.is_object() {
+            return Err(format!(
+                "--mcp {name}: the json must be the server's own object, like {{\"command\":\"...\"}}"
+            ));
+        }
+        out.insert(name.to_string(), value);
+    }
+    Ok(out)
+}
+
+/// A usage error: the message and exit code 2, like every other bad flag.
+fn die_usage(message: &str) -> ! {
+    eprintln!("error: {message}");
+    std::process::exit(2);
 }
 
 #[tokio::main]
@@ -445,4 +490,40 @@ async fn run_decide(
     print!("{}", decide::render(&brief));
     tail(started);
     decide::exit_code(&brief)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_mcp_pair_becomes_a_server() {
+        let servers = parse_mcp(&[r#"nvc={"command":"python3","args":["/x.py"]}"#.to_string()])
+            .expect("a valid pair");
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers["nvc"]["command"], "python3");
+    }
+
+    #[test]
+    fn several_servers_are_all_kept() {
+        let servers = parse_mcp(&[
+            r#"a={"command":"one"}"#.to_string(),
+            r#"b={"command":"two"}"#.to_string(),
+        ])
+        .expect("valid pairs");
+        assert_eq!(servers.len(), 2);
+        assert_eq!(servers["b"]["command"], "two");
+    }
+
+    #[test]
+    fn a_pair_without_a_name_or_json_is_a_usage_error() {
+        assert!(parse_mcp(&["nvc".to_string()]).is_err());
+        assert!(parse_mcp(&["={}".to_string()]).is_err());
+        assert!(parse_mcp(&["nvc=not json".to_string()]).is_err());
+    }
+
+    #[test]
+    fn a_server_that_is_not_an_object_is_a_usage_error() {
+        assert!(parse_mcp(&[r#"nvc="just a string""#.to_string()]).is_err());
+    }
 }

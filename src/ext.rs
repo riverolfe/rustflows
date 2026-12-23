@@ -50,8 +50,12 @@ impl Extensions {
             plugins.push(path);
         }
 
+        // "mcp__<name>" is not enough: since CLI 2.1.299 an allow-rule reaches
+        // only the server it names, so a server called "my__server" is no longer
+        // matched by "mcp__my__server" — measured, the call was denied. The
+        // wildcard form names the whole server whatever it is called.
         let mut extra_allowed: Vec<String> =
-            self.mcp.keys().map(|n| format!("mcp__{n}")).collect();
+            self.mcp.keys().map(|n| format!("mcp__{n}__*")).collect();
         extra_allowed.sort();
 
         let mut reads = plugins.clone();
@@ -166,7 +170,17 @@ mod tests {
         let mut mcp = Map::new();
         mcp.insert("files".into(), json!({"command": "x"}));
         let r = Extensions { mcp, ..Default::default() }.resolve().unwrap();
-        assert_eq!(r.extra_allowed, vec!["mcp__files"]);
+        assert_eq!(r.extra_allowed, vec!["mcp__files__*"]);
+    }
+
+    #[test]
+    fn mcp_server_names_are_matched_whole() {
+        // A server whose own name contains "__" must still be allowed: the rule
+        // names the server, not the first two segments of it.
+        let mut mcp = Map::new();
+        mcp.insert("my__server".into(), json!({"command": "x"}));
+        let r = Extensions { mcp, ..Default::default() }.resolve().unwrap();
+        assert_eq!(r.extra_allowed, vec!["mcp__my__server__*"]);
     }
 
     #[test]

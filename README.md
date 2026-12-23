@@ -22,6 +22,24 @@ only the streaming result message reports what the model passed it. Using plain
 Uses your existing Claude Code login — Pro, Max, Team or Enterprise. No API key.
 In CI, set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`.
 
+### MCP servers
+
+An MCP server can be granted to the agents, and its tools allowed as a whole:
+
+```bash
+rustflows review src --mcp hdl='{"command":"python3","args":["/path/hdl_mcp.py"]}'
+```
+
+The JSON is the server's own object — the one that goes under `mcpServers` —
+not the wrapper. The agents get `mcp__<name>__*`, so every tool the server
+offers is reachable.
+
+Two details of the CLI that are easy to get wrong, and are handled here: the
+config goes under an `mcpServers` key, and `--mcp-config` is variadic — it
+swallows every argument after it — so it has to come last on the line, with
+`--strict-mcp-config` before it. `cargo test --test mcp -- --ignored` runs an
+agent that calls a granted server's tool for real.
+
 ## Build and test
 
 ```bash
